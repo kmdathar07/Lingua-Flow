@@ -1,4 +1,7 @@
 import os
+import json
+from urllib.parse import urlencode
+from urllib.request import urlopen
 from dotenv import load_dotenv
 from google import genai
 from deep_translator import GoogleTranslator
@@ -160,6 +163,22 @@ def translate_with_google(text: str, source_lang: str, target_lang: str) -> str:
     return result.strip()
 
 
+def translate_with_mymemory(text: str, source_lang: str, target_lang: str) -> str:
+    params = urlencode({
+        "q": text,
+        "langpair": f"{'autodetect' if source_lang == 'auto' else source_lang}|{target_lang}",
+    })
+
+    with urlopen(f"https://api.mymemory.translated.net/get?{params}", timeout=15) as response:
+        data = json.load(response)
+
+    translated_text = data.get("responseData", {}).get("translatedText", "").strip()
+    if data.get("responseStatus") != 200 or not translated_text:
+        raise RuntimeError(data.get("responseDetails") or "MyMemory returned an empty response")
+
+    return translated_text
+
+
 # --------------------------------------------------
 # Main Translation Function
 # --------------------------------------------------
@@ -203,12 +222,20 @@ async def translate_text(
 
         # Google Translate fallback
         except Exception:
-            translated = translate_with_google(
-                text,
-                detected_lang,
-                target_lang
-            )
-            provider = "google-fallback"
+            try:
+                translated = translate_with_google(
+                    text,
+                    detected_lang,
+                    target_lang
+                )
+                provider = "google-fallback"
+            except Exception:
+                translated = translate_with_mymemory(
+                    text,
+                    detected_lang,
+                    target_lang
+                )
+                provider = "mymemory-fallback"
 
     return {
         "translated_text": translated,
